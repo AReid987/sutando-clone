@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Sutando Agentic Softphone (Linphone)</title>
+    <!-- Include SIP.js via CDN -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/sip.js/0.21.2/sip-0.21.2.min.js"></script>
+    <style>
+        body { font-family: -apple-system, system-ui; padding: 20px; background: #111; color: #fff; }
+        .drawer { width: 320px; background: #222; border-radius: 12px; padding: 20px; box-shadow: 0 10px 30px rgba(0,0,0,0.5); }
+        input, button { width: 100%; padding: 10px; margin: 8px 0; border-radius: 6px; border: 1px solid #444; background: #333; color: white; }
+        button { background: #4caf50; border: none; cursor: pointer; font-weight: bold; }
+        button.hangup { background: #e53935; }
+        #log { margin-top: 15px; font-size: 12px; color: #aaa; background: #000; padding: 10px; border-radius: 6px; height: 150px; overflow-y: auto; }
+        video { display: none; } /* Used for audio stream attachment */
+    </style>
+</head>
+<body>
+
+<div class="drawer">
+    <h3>Agentic Softphone UI</h3>
+    <p style="font-size: 12px; color: #888;">Runs via WASM/Local Agent hooking into this UI.</p>
+    
+    <div>
+        <label>Account Setup (Fill from .env)</label>
+        <input type="text" id="sip_domain" value="sip.linphone.org" placeholder="sip.linphone.org">
+        <input type="text" id="sip_username" placeholder="Linphone Username">
+        <input type="password" id="sip_password" placeholder="Linphone Password">
+        <button id="btn_connect" onclick="connect()">Connect to Linphone</button>
+    </div>
+
+    <div style="margin-top: 20px;">
+        <label>Dial Pad</label>
+        <input type="text" id="sip_destination" placeholder="sip:someone@linphone.org">
+        <button id="btn_dial" onclick="dial()">Dial / Answer</button>
+        <button class="hangup" onclick="hangup()">Hang Up</button>
+    </div>
+
+    <!-- The WebRTC Audio element -->
+    <audio id="remoteAudio" autoplay controls style="width: 100%; margin-top:10px;"></audio>
+    <div id="log">Awaiting action...<br></div>
+</div>
+
+<script>
+let userAgent = null;
+let currentSession = null;
+
+function log(msg) {
+    const l = document.getElementById('log');
+    l.innerHTML += `${new Date().toLocaleTimeString()} - ${msg}<br>`;
+    l.scrollTop = l.scrollHeight;
+}
+
+async function connect() {
+    const domain = document.getElementById('sip_domain').value;
+    const username = document.getElementById('sip_username').value;
+    const password = document.getElementById('sip_password').value;
+
+    if(!username || !password) return alert("Enter Linphone username and password");
+
+    const aor = `sip:${username}@${domain}`;
+    
+    // SIP.js Configuration for Linphone / standard WebRTC
+    const transportOptions = {
+        server: `wss://${domain}:5223`, // Linphone Secure WebSocket port usually 5223 or standard WSS
+    };
+
+    userAgent = new SIP.UserAgent({
+        uri: SIP.UserAgent.makeURI(aor),
+        transportOptions: transportOptions,
+        authorizationUsername: username,
+        authorizationPassword: password,
+        delegate: {
+            onConnect: () => log("WebSocket Connected!"),
+            onDisconnect: (err) => log("WebSocket Disconnected: " + err),
+            onInvite: (invitation) => {
+                log("Incoming call!");
+                currentSession = invitation;
+                // Auto-answer could be triggered by Agent here
+            }
+        }
+    });
+
+    log(`Starting agent for ${aor}...`);
+    try {
+        await userAgent.start();
+        
+        // Register client to receive calls
+        const registerer = new SIP.Registerer(userAgent);
+        await registerer.register();
+        log("Registered successfully! Ready for calls.");
+    } catch(err) {
+        log("Error: " + err);
+    }
+}
+
+async function dial() {
+    if(currentSession && currentSession.state === SIP.SessionState.Initial) {
+        // Answering incoming call
+        currentSession.delegate = getSessionDelegate();
+        await currentSession.accept();
+        log("Call answered.");
+        return;
+    }
+
+    const dest = document.getElementById('sip_destination').value;
+    if(!dest) return alert("Enter a destination URI");
+
+    const targetURI = SIP.UserAgent.makeURI(dest);
+    
+    const inviter = new SIP.Inviter(userAgent, targetURI);
+    inviter.delegate = getSessionDelegate();
+    currentSession = inviter;
+
+    log(`Dialing ${dest}...`);
+    await inviter.invite();
+}
+
+async function hangup() {
+    if(!currentSession) return;
+    
+    if (currentSession.state === SIP.SessionState.Established) {
+        await currentSession.bye();
+    } else if (currentSession.state === SIP.SessionState.Establishing) {
+        if(currentSession instanceof SIP.Inviter) await currentSession.cancel();
+        else await currentSession.reject();
+    }
+    log("Hung up.");
+    currentSession = null;
+}
+
+function getSessionDelegate() {
+    return {
+        onSessionDescriptionHandler: (sdh) => {
+            // Setup WebRTC media stream handling
+            sdh.on('addTrack', (track) => {
+                log("Audio track added.");
+                const audioElement = document.getElementById('remoteAudio');
+                const stream = new MediaStream([track]);
+                audioElement.srcObject = stream;
+                audioElement.play();
+                
+                // IN THE ACTUAL AGENTIC UI:
+                // We will use AudioWorklet to intercept this stream and WebSocket it to the local Python SLM server!
+            });
+        },
+        onMessage: (msg) => log("Session message: " + msg),
+        onBye: () => { log("Call Ended by remote."); currentSession = null; }
+    };
+}
+</script>
+
+</body>
+</html>

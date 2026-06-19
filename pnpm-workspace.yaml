@@ -1,2 +1,4 @@
 onlyBuiltDependencies:
   - "bodhi-realtime-agent"
+  - esbuild
+  - protobufjs

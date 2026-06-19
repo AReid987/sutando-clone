@@ -1,0 +1,17 @@
+{
+    "codegraphy.connectionType": "Interaction",
+    "codegraphy.nodeSize": "Lines",
+    "codegraphy.showNodeModules": true,
+    "codegraphy.showOrphans": true,
+    "codegraphy.showLabels": true,
+    "codegraphy.showOutlines": true,
+    "codegraphy.showArrows": true,
+    "codegraphy.doCollisions": true,
+    "codegraphy.chargeForce": -100,
+    "codegraphy.linkDistance": 100,
+    "codegraphy.nodeColor": "D3",
+    "codegraphy.selectedD3Color": "Cool",
+    "codegraphy.selectedNodeColor": "#fff",
+    "codegraphy.favoriteNodeColor": "#ffd700",
+    "codegraphy.outlineColor": "#ffd700"
+}
